@@ -9,6 +9,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+from typing import Any
 
 from . import http as h
 from .store import Store
@@ -17,7 +18,7 @@ CALLBACK_PATH = "/callback"
 SCOPE = "mcp/access"
 
 
-def discover(server_url):
+def discover(server_url: str) -> tuple[str, dict[str, Any]]:
     """Return (resource, auth_server_metadata) for an MCP server URL."""
     parsed = urllib.parse.urlparse(server_url)
     origin = f"{parsed.scheme}://{parsed.netloc}"
@@ -30,7 +31,7 @@ def discover(server_url):
     return resource, as_meta
 
 
-def _pkce():
+def _pkce() -> tuple[str, str]:
     verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(verifier.encode()).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
@@ -38,9 +39,9 @@ def _pkce():
 
 
 class _CallbackHandler(http.server.BaseHTTPRequestHandler):
-    result = None
+    result: dict[str, str] | None = None
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path != CALLBACK_PATH:
             self.send_response(404)
@@ -58,11 +59,13 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode())
 
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
-def login(store: Store, server_url, open_browser=True, timeout=300):
+def login(
+    store: Store, server_url: str, open_browser: bool = True, timeout: float = 300
+) -> None:
     resource, as_meta = discover(server_url)
 
     server = http.server.HTTPServer(("127.0.0.1", 0), _CallbackHandler)
@@ -112,6 +115,7 @@ def login(store: Store, server_url, open_browser=True, timeout=300):
     while _CallbackHandler.result is None and time.time() < deadline:
         time.sleep(0.2)
     server.shutdown()
+    server.server_close()
 
     result = _CallbackHandler.result
     if result is None:
@@ -146,7 +150,7 @@ def login(store: Store, server_url, open_browser=True, timeout=300):
     )
 
 
-def _token_fields(tokens):
+def _token_fields(tokens: dict[str, Any]) -> dict[str, Any]:
     fields = {"access_token": tokens["access_token"]}
     if tokens.get("refresh_token"):
         fields["refresh_token"] = tokens["refresh_token"]
@@ -155,7 +159,7 @@ def _token_fields(tokens):
     return fields
 
 
-def refresh(store: Store):
+def refresh(store: Store) -> dict[str, Any]:
     creds = store.load()
     if not creds.get("refresh_token"):
         raise SystemExit("Session expired. Run `admire login`.")
@@ -176,7 +180,7 @@ def refresh(store: Store):
     return creds
 
 
-def access_token(store: Store):
+def access_token(store: Store) -> str:
     creds = store.load()
     if not creds.get("access_token"):
         raise SystemExit("Not logged in. Run `admire login`.")
@@ -185,7 +189,7 @@ def access_token(store: Store):
     return creds["access_token"]
 
 
-def logout(store: Store):
+def logout(store: Store) -> None:
     creds = store.load()
     endpoint = creds.get("revocation_endpoint")
     if endpoint and creds.get("refresh_token"):
@@ -203,7 +207,7 @@ def logout(store: Store):
     store.clear()
 
 
-def decode_jwt_claims(token):
+def decode_jwt_claims(token: str) -> dict[str, Any]:
     """Best-effort decode of a JWT payload, for `admire status`. Returns {} if opaque."""
     parts = token.split(".")
     if len(parts) != 3:
