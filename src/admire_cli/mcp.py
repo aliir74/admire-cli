@@ -50,7 +50,8 @@ class Client:
             headers["Mcp-Session-Id"] = self.session_id
         try:
             _, resp_headers, text = h.request(
-                "POST", self.server_url, json.dumps(payload).encode(), headers)
+                "POST", self.server_url, json.dumps(payload).encode(), headers
+            )
         except h.HTTPError as e:
             if e.status == 401 and retry:
                 oauth.refresh(self.store)
@@ -76,11 +77,14 @@ class Client:
         return message.get("result")
 
     def initialize(self):
-        result = self._rpc("initialize", {
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "admire-cli", "version": "0.1.0"},
-        })
+        result = self._rpc(
+            "initialize",
+            {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "admire-cli", "version": "0.1.0"},
+            },
+        )
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
         return result
 

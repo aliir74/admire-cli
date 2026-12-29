@@ -27,7 +27,9 @@ def request(method, url, body=None, headers=None):
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return resp.status, dict(resp.headers), resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
-        raise HTTPError(e.code, e.read().decode("utf-8", "replace"), dict(e.headers)) from None
+        raise HTTPError(
+            e.code, e.read().decode("utf-8", "replace"), dict(e.headers)
+        ) from None
 
 
 def get_json(url):
@@ -36,16 +38,26 @@ def get_json(url):
 
 
 def post_json(url, payload):
-    _, _, text = request("POST", url, json.dumps(payload).encode(), {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    })
+    _, _, text = request(
+        "POST",
+        url,
+        json.dumps(payload).encode(),
+        {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
     return json.loads(text)
 
 
 def post_form(url, fields):
-    _, _, text = request("POST", url, urllib.parse.urlencode(fields).encode(), {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "application/json",
-    })
+    _, _, text = request(
+        "POST",
+        url,
+        urllib.parse.urlencode(fields).encode(),
+        {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+        },
+    )
     return json.loads(text) if text.strip() else {}
