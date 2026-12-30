@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
+from typing import Any
 
 from . import __version__, oauth
 from .http import HTTPError
@@ -18,37 +20,47 @@ COMMANDS = {"login", "logout", "status", "tools", "describe", "call", "config"}
 
 # --- settings + tool cache -------------------------------------------------
 
-def _settings_path():
+
+def _settings_path() -> Path:
     return config_dir() / "settings.json"
 
 
-def load_settings():
+def load_settings() -> dict[str, Any]:
     try:
         return json.loads(_settings_path().read_text())
     except FileNotFoundError:
         return {}
 
 
-def save_settings(settings):
+def save_settings(settings: dict[str, Any]) -> None:
     Store(_settings_path()).save(settings)
 
 
-def get_tools(client, refresh=False):
+def get_tools(client: Client, refresh: bool = False) -> list[dict[str, Any]]:
     cache = config_dir() / "tools.json"
     if not refresh:
         try:
             data = json.loads(cache.read_text())
-            if time.time() - data["fetched_at"] < CACHE_TTL and data["server_url"] == client.server_url:
+            if (
+                time.time() - data["fetched_at"] < CACHE_TTL
+                and data["server_url"] == client.server_url
+            ):
                 return data["tools"]
         except (FileNotFoundError, KeyError, ValueError):
             pass
     client.initialize()
     tools = client.list_tools()
-    Store(cache).save({"fetched_at": int(time.time()), "server_url": client.server_url, "tools": tools})
+    Store(cache).save(
+        {
+            "fetched_at": int(time.time()),
+            "server_url": client.server_url,
+            "tools": tools,
+        }
+    )
     return tools
 
 
-def find_tool(tools, name):
+def find_tool(tools: list[dict[str, Any]], name: str) -> dict[str, Any]:
     for tool in tools:
         if tool["name"] == name:
             return tool
@@ -59,7 +71,8 @@ def find_tool(tools, name):
 
 # --- argument parsing for tool calls ---------------------------------------
 
-def parse_pairs(pairs):
+
+def parse_pairs(pairs: list[str]) -> dict[str, Any]:
     """key=value pairs; values are parsed as JSON when valid, else kept as strings."""
     args = {}
     for pair in pairs:
@@ -73,7 +86,9 @@ def parse_pairs(pairs):
     return args
 
 
-def build_arguments(tool, pairs, json_arg):
+def build_arguments(
+    tool: dict[str, Any], pairs: list[str], json_arg: str | None
+) -> dict[str, Any]:
     args = {}
     if json_arg:
         text = sys.stdin.read() if json_arg == "-" else json_arg
@@ -88,7 +103,8 @@ def build_arguments(tool, pairs, json_arg):
 
 # --- output ----------------------------------------------------------------
 
-def print_result(result, raw=False):
+
+def print_result(result: object, raw: bool = False) -> None:
     if raw or not isinstance(result, dict):
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return
@@ -106,25 +122,26 @@ def print_result(result, raw=False):
             print(json.dumps(block, indent=2, ensure_ascii=False))
 
 
-def summarize(description, width=100):
+def summarize(description: str | None, width: int = 100) -> str:
     line = (description or "").strip().split("\n", 1)[0]
     return line if len(line) <= width else line[: width - 1] + "…"
 
 
 # --- commands --------------------------------------------------------------
 
-def cmd_login(args, store):
+
+def cmd_login(args: argparse.Namespace, store: Store) -> None:
     oauth.login(store, args.server, open_browser=not args.no_browser)
     print("Logged in.")
 
 
-def cmd_logout(args, store):
+def cmd_logout(args: argparse.Namespace, store: Store) -> None:
     oauth.logout(store)
     (config_dir() / "tools.json").unlink(missing_ok=True)
     print("Logged out.")
 
 
-def cmd_status(args, store):
+def cmd_status(args: argparse.Namespace, store: Store) -> int:
     creds = store.load()
     if not creds.get("access_token"):
         print("Not logged in.")
@@ -133,7 +150,9 @@ def cmd_status(args, store):
     creds = store.load()
     out = {"server_url": creds["server_url"], "credentials": str(store.path)}
     if creds.get("expires_at"):
-        out["access_token_expires"] = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(creds["expires_at"]))
+        out["access_token_expires"] = time.strftime(
+            "%Y-%m-%d %H:%M %Z", time.localtime(creds["expires_at"])
+        )
     claims = oauth.decode_jwt_claims(creds["access_token"])
     for key in ("sub", "email", "name"):
         if key in claims:
@@ -142,24 +161,33 @@ def cmd_status(args, store):
     if subdomain:
         out["default_subdomain"] = subdomain
     print(json.dumps(out, indent=2))
+    return 0
 
 
-def cmd_tools(args, store):
+def cmd_tools(args: argparse.Namespace, store: Store) -> None:
     tools = get_tools(Client(store), refresh=args.refresh)
     if args.filter:
-        tools = [t for t in tools if args.filter.lower() in t["name"].lower()
-                 or args.filter.lower() in (t.get("description") or "").lower()]
+        tools = [
+            t
+            for t in tools
+            if args.filter.lower() in t["name"].lower()
+            or args.filter.lower() in (t.get("description") or "").lower()
+        ]
     if args.json:
         print(json.dumps(tools, indent=2, ensure_ascii=False))
         return
     width = max((len(t["name"]) for t in tools), default=0)
     for tool in sorted(tools, key=lambda t: t["name"]):
         hints = tool.get("annotations") or {}
-        flag = "r" if hints.get("readOnlyHint") else ("!" if hints.get("destructiveHint") else " ")
+        flag = (
+            "r"
+            if hints.get("readOnlyHint")
+            else ("!" if hints.get("destructiveHint") else " ")
+        )
         print(f"{flag} {tool['name']:<{width}}  {summarize(tool.get('description'))}")
 
 
-def cmd_describe(args, store):
+def cmd_describe(args: argparse.Namespace, store: Store) -> None:
     tool = find_tool(get_tools(Client(store)), args.tool)
     if args.json:
         print(json.dumps(tool, indent=2, ensure_ascii=False))
@@ -181,7 +209,7 @@ def cmd_describe(args, store):
         print("\n  * required")
 
 
-def cmd_call(args, store):
+def cmd_call(args: argparse.Namespace, store: Store) -> int:
     client = Client(store)
     tool = find_tool(get_tools(client), args.tool)
     arguments = build_arguments(tool, args.pairs, args.json)
@@ -191,19 +219,21 @@ def cmd_call(args, store):
     return 1 if isinstance(result, dict) and result.get("isError") else 0
 
 
-def cmd_config(args, store):
+def cmd_config(args: argparse.Namespace, store: Store) -> None:
     settings = load_settings()
     if args.action == "get":
-        print(json.dumps(settings if not args.key else settings.get(args.key), indent=2))
+        print(
+            json.dumps(settings if not args.key else settings.get(args.key), indent=2)
+        )
     elif args.action == "set":
         settings[args.key] = args.value
         save_settings(settings)
-    elif args.action == "unset":
+    else:  # argparse only allows get, set and unset
         settings.pop(args.key, None)
         save_settings(settings)
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="admire",
         description="Command-line client for the Admire MCP server.",
@@ -213,8 +243,12 @@ def build_parser():
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("login", help="log in through the browser (OAuth)")
-    s.add_argument("--server", default=os.environ.get("ADMIRE_SERVER_URL", DEFAULT_SERVER))
-    s.add_argument("--no-browser", action="store_true", help="print the URL without opening it")
+    s.add_argument(
+        "--server", default=os.environ.get("ADMIRE_SERVER_URL", DEFAULT_SERVER)
+    )
+    s.add_argument(
+        "--no-browser", action="store_true", help="print the URL without opening it"
+    )
     s.set_defaults(func=cmd_login)
 
     s = sub.add_parser("logout", help="revoke the token and delete local credentials")
@@ -223,8 +257,12 @@ def build_parser():
     s = sub.add_parser("status", help="show login state")
     s.set_defaults(func=cmd_status)
 
-    s = sub.add_parser("tools", help="list available tools (r = read-only, ! = destructive)")
-    s.add_argument("filter", nargs="?", help="substring to match in name or description")
+    s = sub.add_parser(
+        "tools", help="list available tools (r = read-only, ! = destructive)"
+    )
+    s.add_argument(
+        "filter", nargs="?", help="substring to match in name or description"
+    )
     s.add_argument("--json", action="store_true", help="print full tool definitions")
     s.add_argument("--refresh", action="store_true", help="ignore the 24h tool cache")
     s.set_defaults(func=cmd_tools)
@@ -236,9 +274,15 @@ def build_parser():
 
     s = sub.add_parser("call", help="call a tool")
     s.add_argument("tool")
-    s.add_argument("pairs", nargs="*", metavar="key=value",
-                   help="arguments; values are parsed as JSON when valid")
-    s.add_argument("--json", metavar="JSON", help="arguments as a JSON object, or - for stdin")
+    s.add_argument(
+        "pairs",
+        nargs="*",
+        metavar="key=value",
+        help="arguments; values are parsed as JSON when valid",
+    )
+    s.add_argument(
+        "--json", metavar="JSON", help="arguments as a JSON object, or - for stdin"
+    )
     s.add_argument("--raw", action="store_true", help="print the full MCP result")
     s.set_defaults(func=cmd_call)
 
@@ -250,7 +294,7 @@ def build_parser():
     return p
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
         argv.insert(0, "call")
