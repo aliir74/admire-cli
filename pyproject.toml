@@ -28,3 +28,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["error"]
+
+[tool.coverage.report]
+exclude_lines = []
+partial_branches = []
